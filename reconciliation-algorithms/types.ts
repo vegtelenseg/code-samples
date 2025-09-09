@@ -35,12 +35,23 @@ export interface IncomingPayment {
   source: 'BANK_IMPORT' | 'MANUAL_ENTRY' | 'API'
 }
 
+export interface MatchingFactors {
+  amountMatch: number
+  nameMatch: number
+  referenceMatch: number
+  dateProximity: number
+  historicalPatternMatch: number
+  senderAccount: number
+  bankReferenceMatch: number
+  senderAccountMatch: number
+}
+
 export interface PaymentMatch {
   invoiceId: string
   customerId: string
   customerName: string
   confidenceScore: number
-  matchingFactors: Record<string, number>
+  matchingFactors: MatchingFactors
   invoiceAmount: number
   amountDifference: number
 }

@@ -5,7 +5,7 @@
  * Uses fuzzy matching and confidence scoring to figure out which payment goes where.
  */
 
-import { MatchingWeights, ReconciliationConfig } from './types'
+import { MatchingWeights, ReconciliationConfig, MatchingFactors } from './types'
 
 // Generate unique correlation ID for tracking
 export const generateCorrelationId = (): string => {
@@ -25,7 +25,7 @@ export const standardizeReference = (reference: string): string => {
 }
 
 // Calculate overall confidence from weighted factors
-export const calculateOverallConfidence = (factors: Record<string, number>, weights?: MatchingWeights): number => {
+export const calculateOverallConfidence = (factors: Record<string, number> | MatchingFactors, weights?: MatchingWeights): number => {
   const defaultWeights: MatchingWeights = {
     bankReference: 0.25,
     amount: 0.3,
@@ -225,7 +225,7 @@ export const retryWithBackoff = async <T>(
   maxRetries = 3,
   baseDelay = 1000
 ): Promise<T> => {
-  let lastError: Error
+  let lastError: Error | undefined
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
@@ -242,7 +242,7 @@ export const retryWithBackoff = async <T>(
     }
   }
 
-  throw lastError!
+  throw lastError || new Error('Operation failed after all retry attempts')
 }
 
 // Performance timing

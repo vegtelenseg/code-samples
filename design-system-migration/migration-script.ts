@@ -9,7 +9,7 @@
 export const migrationTargets = [
   {
     name: 'Button',
-    legacyImport: "import { Button } from '@/design-system'",
+    legacyImport: "import Button from './ui/button'",
     newImport: "import { Button } from '@/design-system'",
     legacyUsage: /<Button\s+/g,
     replacement: '<Button ',
@@ -49,7 +49,7 @@ export const componentMigrationPatterns = {
   badge: [
     {
       pattern: /variant="error"/g,
-      replacement: 'variant="error"',
+      replacement: 'variant="danger"',
     },
     {
       pattern: /size="default"/g,

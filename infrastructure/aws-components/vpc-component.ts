@@ -3,12 +3,11 @@
 import * as aws from '@pulumi/aws'
 import * as pulumi from '@pulumi/pulumi'
 
-const vpcCidr = '10.0.0.0/16'
-const namePrefix = 'school-mgmt'
-const commonTags = { Project: 'school-management', Environment: 'production' }
-
 export interface VpcComponentArgs {
-  // Optional additional configuration
+  vpcCidr?: string
+  namePrefix: string
+  environment: string
+  additionalTags?: Record<string, string>
 }
 
 export class VpcComponent extends pulumi.ComponentResource {
@@ -19,22 +18,34 @@ export class VpcComponent extends pulumi.ComponentResource {
   public readonly databaseSubnets: aws.ec2.Subnet[]
   public readonly natGateways: aws.ec2.NatGateway[]
 
+  private readonly namePrefix: string
+  private readonly commonTags: Record<string, string>
+
   constructor(name: string, args: VpcComponentArgs, opts?: pulumi.ComponentResourceOptions) {
     super('school-mgmt:aws:VpcComponent', name, args, opts)
 
     const resourceOpts = { parent: this }
     const azs = ['af-south-1a', 'af-south-1b'] // High availability
 
+    // Use provided values or sensible defaults
+    const vpcCidr = args.vpcCidr || '10.0.0.0/16'
+    this.namePrefix = args.namePrefix
+    this.commonTags = {
+      Project: 'school-management',
+      Environment: args.environment,
+      ...args.additionalTags
+    }
+
     // Create VPC
     this.vpc = new aws.ec2.Vpc(
-      `${namePrefix}-vpc`,
+      `${this.namePrefix}-vpc`,
       {
         cidrBlock: vpcCidr,
         enableDnsHostnames: true,
         enableDnsSupport: true,
         tags: {
-          ...commonTags,
-          Name: `${namePrefix}-vpc`,
+          ...this.commonTags,
+          Name: `${this.namePrefix}-vpc`,
         },
       },
       resourceOpts
@@ -42,12 +53,12 @@ export class VpcComponent extends pulumi.ComponentResource {
 
     // Internet Gateway for public internet access
     this.internetGateway = new aws.ec2.InternetGateway(
-      `${namePrefix}-igw`,
+      `${this.namePrefix}-igw`,
       {
         vpcId: this.vpc.id,
         tags: {
-          ...commonTags,
-          Name: `${namePrefix}-igw`,
+          ...this.commonTags,
+          Name: `${this.namePrefix}-igw`,
         },
       },
       resourceOpts
@@ -62,15 +73,15 @@ export class VpcComponent extends pulumi.ComponentResource {
     this.publicSubnets = azs.map(
       (az, i) =>
         new aws.ec2.Subnet(
-          `${namePrefix}-public-${i + 1}`,
+          `${this.namePrefix}-public-${i + 1}`,
           {
             vpcId: this.vpc.id,
             cidrBlock: publicSubnetCidrs[i],
             availabilityZone: az,
             mapPublicIpOnLaunch: true,
             tags: {
-              ...commonTags,
-              Name: `${namePrefix}-public-${az.slice(-1)}`,
+              ...this.commonTags,
+              Name: `${this.namePrefix}-public-${az.slice(-1)}`,
               Tier: 'public',
             },
           },
@@ -82,14 +93,14 @@ export class VpcComponent extends pulumi.ComponentResource {
     this.privateSubnets = azs.map(
       (az, i) =>
         new aws.ec2.Subnet(
-          `${namePrefix}-private-${i + 1}`,
+          `${this.namePrefix}-private-${i + 1}`,
           {
             vpcId: this.vpc.id,
             cidrBlock: privateSubnetCidrs[i],
             availabilityZone: az,
             tags: {
-              ...commonTags,
-              Name: `${namePrefix}-private-${az.slice(-1)}`,
+              ...this.commonTags,
+              Name: `${this.namePrefix}-private-${az.slice(-1)}`,
               Tier: 'private',
             },
           },
@@ -101,14 +112,14 @@ export class VpcComponent extends pulumi.ComponentResource {
     this.databaseSubnets = azs.map(
       (az, i) =>
         new aws.ec2.Subnet(
-          `${namePrefix}-db-${i + 1}`,
+          `${this.namePrefix}-db-${i + 1}`,
           {
             vpcId: this.vpc.id,
             cidrBlock: databaseSubnetCidrs[i],
             availabilityZone: az,
             tags: {
-              ...commonTags,
-              Name: `${namePrefix}-db-${az.slice(-1)}`,
+              ...this.commonTags,
+              Name: `${this.namePrefix}-db-${az.slice(-1)}`,
               Tier: 'database',
             },
           },
@@ -119,25 +130,25 @@ export class VpcComponent extends pulumi.ComponentResource {
     // NAT Gateways for private subnet internet access
     this.natGateways = this.publicSubnets.map((subnet, i) => {
       const eip = new aws.ec2.Eip(
-        `${namePrefix}-nat-eip-${i + 1}`,
+        `${this.namePrefix}-nat-eip-${i + 1}`,
         {
           domain: 'vpc',
           tags: {
-            ...commonTags,
-            Name: `${namePrefix}-nat-eip-${i + 1}`,
+            ...this.commonTags,
+            Name: `${this.namePrefix}-nat-eip-${i + 1}`,
           },
         },
         resourceOpts
       )
 
       return new aws.ec2.NatGateway(
-        `${namePrefix}-nat-${i + 1}`,
+        `${this.namePrefix}-nat-${i + 1}`,
         {
           allocationId: eip.id,
           subnetId: subnet.id,
           tags: {
-            ...commonTags,
-            Name: `${namePrefix}-nat-${i + 1}`,
+            ...this.commonTags,
+            Name: `${this.namePrefix}-nat-${i + 1}`,
           },
         },
         { ...resourceOpts, dependsOn: [this.internetGateway] }
@@ -156,19 +167,19 @@ export class VpcComponent extends pulumi.ComponentResource {
 
     // Public Route Table - routes to internet gateway
     const publicRouteTable = new aws.ec2.RouteTable(
-      `${namePrefix}-public-rt`,
+      `${this.namePrefix}-public-rt`,
       {
         vpcId: this.vpc.id,
         tags: {
-          ...commonTags,
-          Name: `${namePrefix}-public-rt`,
+          ...this.commonTags,
+          Name: `${this.namePrefix}-public-rt`,
         },
       },
       resourceOpts
     )
 
     new aws.ec2.Route(
-      `${namePrefix}-public-route`,
+      `${this.namePrefix}-public-route`,
       {
         routeTableId: publicRouteTable.id,
         destinationCidrBlock: '0.0.0.0/0',
@@ -180,7 +191,7 @@ export class VpcComponent extends pulumi.ComponentResource {
     // Associate public subnets with public route table
     this.publicSubnets.forEach((subnet, i) => {
       new aws.ec2.RouteTableAssociation(
-        `${namePrefix}-public-rta-${i + 1}`,
+        `${this.namePrefix}-public-rta-${i + 1}`,
         {
           subnetId: subnet.id,
           routeTableId: publicRouteTable.id,
@@ -192,19 +203,19 @@ export class VpcComponent extends pulumi.ComponentResource {
     // Private Route Tables - one per AZ, routes to respective NAT gateway
     this.privateSubnets.forEach((subnet, i) => {
       const privateRouteTable = new aws.ec2.RouteTable(
-        `${namePrefix}-private-rt-${i + 1}`,
+        `${this.namePrefix}-private-rt-${i + 1}`,
         {
           vpcId: this.vpc.id,
           tags: {
-            ...commonTags,
-            Name: `${namePrefix}-private-rt-${i + 1}`,
+            ...this.commonTags,
+            Name: `${this.namePrefix}-private-rt-${i + 1}`,
           },
         },
         resourceOpts
       )
 
       new aws.ec2.Route(
-        `${namePrefix}-private-route-${i + 1}`,
+        `${this.namePrefix}-private-route-${i + 1}`,
         {
           routeTableId: privateRouteTable.id,
           destinationCidrBlock: '0.0.0.0/0',
@@ -214,7 +225,7 @@ export class VpcComponent extends pulumi.ComponentResource {
       )
 
       new aws.ec2.RouteTableAssociation(
-        `${namePrefix}-private-rta-${i + 1}`,
+        `${this.namePrefix}-private-rta-${i + 1}`,
         {
           subnetId: subnet.id,
           routeTableId: privateRouteTable.id,
@@ -227,7 +238,7 @@ export class VpcComponent extends pulumi.ComponentResource {
   private setupFlowLogs() {
     // IAM role for VPC Flow Logs
     const flowLogRole = new aws.iam.Role(
-      `${namePrefix}-flow-log-role`,
+      `${this.namePrefix}-flow-log-role`,
       {
         assumeRolePolicy: JSON.stringify({
           Version: '2012-10-17',
@@ -244,7 +255,7 @@ export class VpcComponent extends pulumi.ComponentResource {
     )
 
     new aws.iam.RolePolicyAttachment(
-      `${namePrefix}-flow-log-policy`,
+      `${this.namePrefix}-flow-log-policy`,
       {
         role: flowLogRole.name,
         policyArn: 'arn:aws:iam::aws:policy/service-role/VPCFlowLogsDeliveryRolePolicy',
@@ -254,24 +265,24 @@ export class VpcComponent extends pulumi.ComponentResource {
 
     // CloudWatch Log Group for flow logs
     const flowLogGroup = new aws.cloudwatch.LogGroup(
-      `${namePrefix}-vpc-flow-log`,
+      `${this.namePrefix}-vpc-flow-log`,
       {
         retentionInDays: 14,
-        tags: commonTags,
+        tags: this.commonTags,
       },
       { parent: this }
     )
 
     // VPC Flow Log
     new aws.ec2.FlowLog(
-      `${namePrefix}-vpc-flow-log`,
+      `${this.namePrefix}-vpc-flow-log`,
       {
         iamRoleArn: flowLogRole.arn,
         logDestination: flowLogGroup.arn,
         resourceId: this.vpc.id,
         resourceType: 'VPC',
         trafficType: 'ALL',
-        tags: commonTags,
+        tags: this.commonTags,
       },
       { parent: this }
     )

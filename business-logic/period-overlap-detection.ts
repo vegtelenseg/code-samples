@@ -1,9 +1,4 @@
-/**
- * Period overlap detection for recurring fees
- *
- * Prevents double-billing while allowing backdated corrections.
- * Handles monthly, quarterly, term-based billing etc.
- */
+// Period overlap detection for recurring billing
 
 import { addMonths, addYears, isBefore, isAfter, isEqual, format } from 'date-fns'
 
@@ -28,7 +23,6 @@ export interface OverlapValidationResult {
   allowBackdating?: boolean
 }
 
-// Calculate billing periods for a recurring fee
 export function calculatePeriodRanges(feeData: RecurringFeeData): PeriodRange[] {
   const { startDate, endDate, frequency } = feeData
   const periods: PeriodRange[] = []
@@ -70,40 +64,23 @@ export function calculatePeriodRanges(feeData: RecurringFeeData): PeriodRange[] 
       frequency,
     })
 
-    // Exit condition: reached the end date
-    if (endDate && (isAfter(currentStart, endDate) || isEqual(currentStart, endDate))) {
-      break
-    }
-
     // Move to next period start
     currentStart = periodEnd
+
+    // Exit condition: if we've reached or passed the end date
+    if (endDate && !isBefore(currentStart, endDate)) {
+      break
+    }
   }
 
   return periods
 }
 
-/**
- * Advanced period overlap detection
- *
- * Uses interval overlap mathematics:
- * Two intervals [a, b] and [c, d] overlap if: !(b < c || d < a)
- *
- * Time Complexity: O(1)
- * Space Complexity: O(1)
- */
+// Check if two periods overlap
 export function periodsOverlap(period1: PeriodRange, period2: PeriodRange): boolean {
-  // Mathematical proof: No overlap if one period ends before the other starts
   return !(isBefore(period1.end, period2.start) || isBefore(period2.end, period1.start))
 }
 
-/**
- * Find all overlapping periods between two recurring fee schedules
- *
- * Optimized nested loop with early termination to avoid duplicate periods.
- *
- * Time Complexity: O(m × n) where m, n are period counts
- * Space Complexity: O(k) where k is the number of overlapping periods
- */
 export function findOverlappingPeriods(fee1: RecurringFeeData, fee2: RecurringFeeData): PeriodRange[] {
   const periods1 = calculatePeriodRanges(fee1)
   const periods2 = calculatePeriodRanges(fee2)
@@ -113,7 +90,7 @@ export function findOverlappingPeriods(fee1: RecurringFeeData, fee2: RecurringFe
     for (const p2 of periods2) {
       if (periodsOverlap(p1, p2)) {
         overlapping.push(p1)
-        break // Performance optimization: avoid duplicate entries
+        break
       }
     }
   }
@@ -121,32 +98,12 @@ export function findOverlappingPeriods(fee1: RecurringFeeData, fee2: RecurringFe
   return overlapping
 }
 
-/**
- * Core business logic: Intelligent overlap validation with backdating support
- *
- * This function implements sophisticated business rules based on real-world
- * school operations requirements:
- *
- * Business Rules:
- * 1. Manual fees never conflict (one-off charges)
- * 2. Backdated fees allowed for historical corrections (overdue payments)
- * 3. Current period overlaps blocked (prevent double-billing)
- * 4. Historical corrections permitted with intelligent gap detection
- *
- * Real-world scenarios handled:
- * - Student enrolls mid-year: Backdate tuition to enrollment date ✅
- * - Missed February billing: Create backdated February fee ✅
- * - Duplicate current billing: Block to prevent double-charge ❌
- * - Data migration: Allow historical fee recreation ✅
- *
- * Time Complexity: O(n × m) where n = existing fees, m = avg periods per fee
- * Business Impact: Zero billing errors, maintained operational flexibility
- */
+// Validate recurring fee overlap with backdating support
 export function validateRecurringFeeOverlap(
   newFee: RecurringFeeData,
   existingFees: RecurringFeeData[]
 ): OverlapValidationResult {
-  // Business Rule 1: Manual fees can always coexist (one-off charges)
+  // Manual fees never conflict
   if (newFee.frequency === 'MANUAL') {
     return { hasOverlap: false }
   }
@@ -155,7 +112,6 @@ export function validateRecurringFeeOverlap(
   const isBackdated = isBefore(newFee.startDate, now)
 
   for (const existingFee of existingFees) {
-    // Skip manual fees in validation (they don't create periods)
     if (existingFee.frequency === 'MANUAL') {
       continue
     }
@@ -165,31 +121,27 @@ export function validateRecurringFeeOverlap(
     if (overlappingPeriods.length > 0) {
       const existingIsBackdated = isBefore(existingFee.startDate, now)
 
-      // Business Rule 2: Allow backdating for overdue payment scenarios
-      // New backdated fee + existing current fee = ALLOWED (historical correction)
+      // Allow backdating for historical corrections
       if (isBackdated && !existingIsBackdated) {
-        continue // Allow this overlap for overdue payments
+        continue
       }
 
-      // Business Rule 3: Advanced historical correction logic
-      // When both fees are backdated, apply intelligent gap detection
+      // Check gap between backdated fees
       if (isBackdated && existingIsBackdated) {
         const monthsDifference =
           Math.abs(newFee.startDate.getTime() - existingFee.startDate.getTime()) / (1000 * 60 * 60 * 24 * 30)
 
-        // Allow if they're sufficiently far apart (different historical periods)
         const periodGap = getMinimumPeriodGap(newFee.frequency)
         if (monthsDifference >= periodGap * 2) {
-          continue // Different historical correction periods
+          continue
         }
       }
 
-      // Business Rule 4: Block current period overlaps (double-billing prevention)
       return {
         hasOverlap: true,
         reason: generateOverlapReason(newFee, existingFee, overlappingPeriods),
         conflictingPeriods: overlappingPeriods,
-        allowBackdating: isBackdated && !existingIsBackdated, // Conditional backdating allowance
+        allowBackdating: isBackdated && !existingIsBackdated,
       }
     }
   }
@@ -197,11 +149,6 @@ export function validateRecurringFeeOverlap(
   return { hasOverlap: false }
 }
 
-/**
- * Calculate minimum period gap for different billing frequencies
- *
- * Business knowledge encoded: How far apart fees must be to avoid conflicts
- */
 function getMinimumPeriodGap(frequency: BillingFrequency): number {
   switch (frequency) {
     case 'MONTHLY':
@@ -219,17 +166,6 @@ function getMinimumPeriodGap(frequency: BillingFrequency): number {
   }
 }
 
-/**
- * Generate human-readable overlap explanations
- *
- * UX-focused error messaging that provides:
- * - Clear explanation of the conflict
- * - Specific time periods involved
- * - Contextual information for decision-making
- *
- * Adapts message complexity based on conflict scope to avoid
- * overwhelming users with too much detail.
- */
 function generateOverlapReason(
   newFee: RecurringFeeData,
   existingFee: RecurringFeeData,
@@ -240,15 +176,12 @@ function generateOverlapReason(
   const firstPeriod = overlappingPeriods[0]
   const lastPeriod = overlappingPeriods[overlappingPeriods.length - 1]
 
-  // Single period conflict - be specific
   if (periodCount === 1) {
     return `A ${frequencyText} fee already exists for the period ${format(firstPeriod.start, 'MMM yyyy')}`
   }
-  // Small number of periods - show range
   else if (periodCount <= 6) {
     return `A ${frequencyText} fee already exists from ${format(firstPeriod.start, 'MMM yyyy')} to ${format(lastPeriod.start, 'MMM yyyy')} (${periodCount} periods)`
   }
-  // Large number of periods - simplify message
   else {
     const existingHasEndDate = existingFee.endDate !== null
     if (existingHasEndDate) {
@@ -259,12 +192,6 @@ function generateOverlapReason(
   }
 }
 
-/**
- * Utility: Check if a specific date falls within any billing period
- *
- * Useful for determining if a one-time payment falls within an existing
- * recurring billing cycle.
- */
 export function isDateWithinRecurringPeriods(date: Date, feeData: RecurringFeeData): boolean {
   const periods = calculatePeriodRanges(feeData)
 
@@ -275,32 +202,19 @@ export function isDateWithinRecurringPeriods(date: Date, feeData: RecurringFeeDa
   )
 }
 
-/**
- * Utility: Get the next upcoming billing period
- *
- * Used for UI elements showing "Next billing date" and for
- * scheduling automated billing processes.
- */
 export function getNextPeriodStart(feeData: RecurringFeeData): Date | null {
   if (feeData.frequency === 'MANUAL') {
-    return null // Manual fees don't have recurring periods
+    return null
   }
 
   const now = new Date()
   const periods = calculatePeriodRanges(feeData)
 
-  // Find the first period that starts in the future
   const futurePeriod = periods.find(period => isAfter(period.start, now))
 
   return futurePeriod?.start || null
 }
 
-/**
- * Advanced utility: Calculate total billing amount over a date range
- *
- * Demonstrates how the period calculation system extends to
- * financial projections and reporting.
- */
 export function calculateTotalBillingAmount(
   feeData: RecurringFeeData,
   amount: number,
@@ -309,9 +223,7 @@ export function calculateTotalBillingAmount(
 ): { totalAmount: number; periodCount: number } {
   const periods = calculatePeriodRanges(feeData)
 
-  // Filter periods that fall within the specified date range
   const applicablePeriods = periods.filter(period =>
-    // Period starts before or on toDate AND ends after or on fromDate
     !isAfter(period.start, toDate) && !isBefore(period.end, fromDate)
   )
 

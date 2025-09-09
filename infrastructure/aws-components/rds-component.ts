@@ -4,13 +4,13 @@ import * as aws from '@pulumi/aws'
 import * as pulumi from '@pulumi/pulumi'
 import * as random from '@pulumi/random'
 
-const namePrefix = 'school-mgmt'
-const commonTags = { Project: 'school-management', Environment: 'production' }
-
 export interface RdsComponentArgs {
   subnetIds: pulumi.Input<pulumi.Input<string>[]>
   vpcId: pulumi.Input<string>
   vpcCidr: pulumi.Input<string>
+  namePrefix: string
+  environment: string
+  additionalTags?: Record<string, string>
 }
 
 export class RdsComponent extends pulumi.ComponentResource {
@@ -23,6 +23,12 @@ export class RdsComponent extends pulumi.ComponentResource {
     super('school-mgmt:aws:RdsComponent', name, args, opts)
 
     const resourceOpts = { parent: this }
+    const namePrefix = args.namePrefix
+    const commonTags = {
+      Project: 'school-management',
+      Environment: args.environment,
+      ...args.additionalTags
+    }
 
     // Generate secure random password
     const dbPassword = new random.RandomPassword(
